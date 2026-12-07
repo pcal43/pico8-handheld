@@ -1,0 +1,8 @@
+.DS_Store
+*~
+\#*
+.stfolder
+.stignore
+Bios/
+Roms/
+Saves/
