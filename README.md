@@ -17,8 +17,8 @@ This repo includes some software and example code.  Feel free to copy/adapt/do w
 * Feels like a Pico8 console, no loose ends
 * System config that is available but out-of-the way
 * Snappy performance
-* Archiving downloaded ROMs (thanks `minui-pico-8-pak`)
-* Syncing BBS bookmarks (rolled this myself)
+* Archiving Splore-downloaded ROMs (thanks `minui-pico-8-pak`)
+* Syncing BBS favorites list (rolled this myself)
 * Sleep support
   * ...almost; it currently [loses sound](https://github.com/josegonzalez/minui-pico-8-pak/issues/150) on wake, requiring a PICO-8 restart
 
