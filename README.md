@@ -4,6 +4,9 @@ Like a lot of folks, I've long wanted a "Pico8 machine" -  a small handheld that
 
 After several attempts, I've landed on a stack that feels really polished and clean.  I'm writing up this page to help anyone out who is trying to do something similar.
 
+![video](video.gif)<br>
+_sorry for the bad video!_
+
 This repo includes some software and example code.  Feel free to copy/adapt/do whatever you want with it but it's all strictly AS IS (MIT License).
 
 ## What I Have Now
