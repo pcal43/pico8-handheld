@@ -1,0 +1,169 @@
+#!/bin/sh
+# MIT License
+#
+# Copyright (c) 2026 pcal.net
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+
+#
+# pico8-favsync
+#
+# This script syncs my list of favorite carts from the Lexaloffle BBS to my
+# dedicated pico8 handheld (RGCubeXX running NextUI and minui-pico-8-pak).  It's
+# designed to be self-contained and launched as part of the pico8 startup script.
+# It doesn't take any CLI arguments - just edit the vars below to configure it.
+#
+# Note that the script OVERWRITES your existing favourites.txt;it doesn't attempt
+# to merge anything you've favorited locally.  Also note that it doesn't actually
+# download any carts.  For this reason, any newly-favorited carts that you haven't 
+# played on your handheld before won't have artwork until you play them.
+#
+# The script depends on curl and awk.
+#
+
+# BBS User ID number (not username)
+USER_ID='91307'
+
+# Location of pico8 favourites.txt on the device
+FAVOURITES_TXT='/mnt/sdcard/.userdata/shared/Pico-8-native/favourites.txt'
+
+# Where to write the logs
+LOG_FILE='/mnt/sdcard/.userdata/h700/logs/pico8-favsync.log'
+
+# Directory for temporary files
+TMP_DIR="/tmp/pico8-favsync/$(date +%s)"
+
+# BBS URL that displays user favorites.  You shouldn't have to change this
+# but make sure your favorites are set to pubic in your profile.
+BBS_URL="https://www.lexaloffle.com/bbs/?uid=${USER_ID}&mode=carts&list=user_favourites"
+
+# Exit statuses consumed by the PICO-8 Favsync tool launcher.
+EXIT_SUCCESS=0
+EXIT_ERROR=1
+EXIT_NETWORK=2
+
+# Redirect stderr to the log file for the rest of this script.
+exec 3>&2
+trap 'status=$?; if [ "$status" -eq "$EXIT_SUCCESS" ]; then printf "Success\\n" >&3; else printf "Failed (exit %s)\\n" "$status" >&3; fi' 0
+printf 'Log will be written to %s\n' "$LOG_FILE" >&2
+if ! exec 2>>"$LOG_FILE"; then
+	printf '%s\n' "Could not open log file: $LOG_FILE" >&2
+	exit "$EXIT_ERROR"
+fi
+printf 'pico8-favsync started at (%s).\n' "$(date)" >&2
+
+# Make sure we have a temp dir
+if ! mkdir -p "$TMP_DIR"; then
+	printf '%s\n' "Could not create temp dir: $TMP_DIR" >&2
+			exit "$EXIT_ERROR"
+else
+	printf '%s\n' "Using temp dir: $TMP_DIR" >&2
+fi
+
+# Make a copy of their current favourites, just in case
+if [ -f "$FAVOURITES_TXT" ]; then
+	if ! cp "$FAVOURITES_TXT" "$TMP_DIR/favourites.txt.original"; then
+		printf '%s\n' "Could not copy existing favourites file: $FAVOURITES_TXT" >&2
+		exit "$EXIT_ERROR"
+	fi
+else
+	printf 'WARNING no favourites file found at\n  ' "$FAVOURITES_TXT" >&2
+fi
+
+html_file="$TMP_DIR/page.html"
+generated_file="$TMP_DIR/favourites.txt"
+install_file="${FAVOURITES_TXT}.tmp.$$"
+
+# Download the favorites web page
+printf 'Downloading %s to %s\n' "$BBS_URL" "$html_file" >&2
+if ! curl -fsSL "$BBS_URL" -o "$html_file"; then
+	printf '%s\n' 'Could not download the favourites page' >&2
+		exit "$EXIT_NETWORK"
+fi
+
+# Now process it and scrape out the favorites.  The page's javascript contains a 
+#'pdat' table hat we can parse relatively easily.   The row's thumbnail filename 
+# contains the cart ID and revision, while pdat[0] is a post ID and the final 
+# backtick value is not always a filename.  Emit the seven-column PICO-8 row 
+# shape: cart ID in field 2, path in field 6, and display title in field 7.
+printf 'Writing fetched favourites to %s\n' "$generated_file" >&2
+if ! awk '
+BEGIN { in_pdat = 0; saw_pdat = 0; rows = 0 }
+/pdat[[:space:]]*=/ { in_pdat = 1; saw_pdat = 1 }
+in_pdat && /^[[:space:]]*\[/ {
+	line = $0
+	if (line !~ /^[[:space:]]*\[[[:space:]]*\047[0-9]+\047,/) next
+
+	count = split(line, quoted, /`/)
+	if (count < 4) next
+	title = quoted[2]
+	middle = quoted[3]
+	if (match(middle, /"[^"]+\.png"/) == 0) next
+	thumbnail = substr(middle, RSTART + 1, RLENGTH - 2)
+	sub(/^.*\//, "", thumbnail)
+	sub(/\.png$/, "", thumbnail)
+
+	if (thumbnail ~ /^pico8_/) {
+		cart_id = substr(thumbnail, 7)
+		cart_path = "bbs/carts/" cart_id ".p8.png"
+	} else if (thumbnail ~ /^pico[0-9]+$/) {
+		cart_id = substr(thumbnail, 5)
+		cart_path = "bbs/" substr(cart_id, 1, 1) "/" cart_id ".p8.png"
+	} else {
+		# Numeric post IDs are the fallback for legacy/generic thumbnails.
+		cart_id = line
+		sub(/^[[:space:]]*\[[[:space:]]*\047/, "", cart_id)
+		sub(/\047.*/, "", cart_id)
+		if (cart_id !~ /^[0-9]+$/) next
+		cart_path = "bbs/" substr(cart_id, 1, 1) "/" cart_id ".p8.png"
+	}
+	if (cart_id == "") next
+	if (title == "") title = cart_id
+
+	# A pipe is a field separator in favourites.txt, so keep it out of titles.
+	gsub(/\|/, "/", title)
+	printf "|%s|||0|%s|%s\n", cart_id, cart_path, title
+	rows++
+}
+END {
+	if (!saw_pdat || rows == 0) exit 1
+}
+' "$html_file" > "$generated_file"; then
+	printf '%s\n' 'Failed to parse the BBS web page.  favourites.txt is unchanged' >&2
+	exit "$EXIT_ERROR"
+fi
+
+# If the file is empty, either they have no favorites or something went wrong.
+# Err on the side of caution.
+if [ ! -s "$generated_file" ]; then
+	printf '%s\n' 'The generated file is empty.  favorites.txt is unchanged.' >&2
+	exit "$EXIT_ERROR"
+fi
+if ! cp "$generated_file" "$install_file"; then
+	printf '%s\n' 'Could not new file.  favorites.txt is unchanged.' >&2
+	exit "$EXIT_ERROR"
+fi
+if ! mv "$install_file" "$FAVOURITES_TXT"; then
+	printf '%s\n' "Could not write $FAVOURITES_TXT" >&2
+	exit "$EXIT_ERROR"
+fi
+
+printf "Success.  Updated $FAVOURITES_TXT" >&2
+exit "$EXIT_SUCCESS"

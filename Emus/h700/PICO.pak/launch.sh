@@ -1164,10 +1164,6 @@ launch_cart() {
     fi
   fi
 
-  # Force performance just before starting PICO-8
-  if [ "$PLATFORM" = "h700" ]; then
-    echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
-  fi
   log_step "starting pico-8"
   save_log
   if [ "$SPLORE_SESSION" = true ]; then
@@ -1533,13 +1529,21 @@ main() {
   log_step "waiting for the saves and the Splore cart"
   wait_for_background
 
+
   # minui-power-control also powers the device off on a long press, so there is
   # no shutdown left for the pak to handle once pico-8 exits
   log_step "starting power control"
   start_power_control "$ROM_PATH"
 
+  # CUSTOM: something keeps setting it to schedutil mode; we need to be in 
+  # performance or we get throttling to 30fps
+  if [ "$PLATFORM" = "h700" ]; then
+    echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+  fi
+
   launch_cart "$ROM_PATH"
 }
+
 
 if [ -z "$PICO_PAK_SOURCE_ONLY" ]; then
   main "$@"

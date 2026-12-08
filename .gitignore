@@ -1,8 +1,14 @@
+
 .DS_Store
 *~
 \#*
 .stfolder
 .stignore
 Bios/
-Roms/
 Saves/
+Roms/*
+!Roms/Library (PICO)/
+Roms/Library (PICO)/*
+!Roms/Library (PICO)/Pico-8/
+Roms/Library (PICO)/Pico-8/*
+!Roms/Library (PICO)/Pico-8/Splore.p8
